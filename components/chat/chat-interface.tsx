@@ -48,9 +48,11 @@ export function ChatInterface() {
                         </motion.div>
                     )}
 
-                    {messages.map((message) => (
-                        <MessageBubble key={message.id} message={message} />
-                    ))}
+                    {messages
+                        .filter(m => m.content !== '[CONTINUE_DEBATE]')
+                        .map((message) => (
+                            <MessageBubble key={message.id} message={message} />
+                        ))}
                 </AnimatePresence>
             </div>
 

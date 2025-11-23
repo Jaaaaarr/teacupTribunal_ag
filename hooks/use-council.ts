@@ -16,6 +16,7 @@ export function useCouncil() {
     const [isCouncilThinking, setIsCouncilThinking] = useState(false);
     const [currentSpeaker, setCurrentSpeaker] = useState<string | null>(null);
     const currentSpeakerRef = useRef<string | null>(null);
+    const shouldContinueRef = useRef<boolean>(false);
 
     const { append, isLoading, messages: aiMessages } = useChat({
         api: "http://localhost:8000/chat",
@@ -35,6 +36,15 @@ export function useCouncil() {
             } else {
                 console.warn("⚠️ [useChat] No currentSpeaker to save for:", message.id);
             }
+
+            // Check if we should auto-continue the debate
+            if (shouldContinueRef.current) {
+                console.log("🔄 [Chaos Loop] Auto-triggering next turn...");
+                shouldContinueRef.current = false; // Reset flag
+                setTimeout(() => {
+                    append({ role: 'user', content: '[CONTINUE_DEBATE]' });
+                }, 500); // Small delay for natural pacing
+            }
         },
         onResponse: (response) => {
             console.log("✅ [useChat] Response received:", response.status, response.statusText);
@@ -52,6 +62,11 @@ export function useCouncil() {
                 console.log("🔄 [Client] Stage transition:", nextStage);
                 setStage(nextStage as any);
             }
+
+            // Read the header to find out if we should continue
+            const shouldContinue = response.headers.get('X-Council-Continue') === 'true';
+            console.log("🎲 [Chaos Loop] Should continue?", shouldContinue);
+            shouldContinueRef.current = shouldContinue;
         }
     });
 

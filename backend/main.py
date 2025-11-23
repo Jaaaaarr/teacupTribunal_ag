@@ -14,7 +14,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Council-Member", "X-Council-Stage", "x-vercel-ai-data-stream"],
+    expose_headers=["X-Council-Member", "X-Council-Stage", "X-Council-Continue", "x-vercel-ai-data-stream"],
 )
 
 @app.post("/chat")
@@ -55,8 +55,9 @@ async def chat_endpoint(request: Request):
     content = last_message.content
     speaker = final_output.get('current_speaker', 'cheshire_cat')
     stage = final_output.get('stage', 'rabbit_hole')
+    continue_debate = final_output.get('continue_debate', False)
     
-    print(f"Speaker: {speaker}, Stage: {stage}")
+    print(f"Speaker: {speaker}, Stage: {stage}, Continue: {continue_debate}")
 
     async def stream_generator():
         # Simulate streaming compatible with Vercel AI SDK Data Stream Protocol
@@ -72,6 +73,7 @@ async def chat_endpoint(request: Request):
     return StreamingResponse(stream_generator(), media_type="text/plain", headers={
         "X-Council-Member": speaker,
         "X-Council-Stage": stage,
+        "X-Council-Continue": "true" if continue_debate else "false",
         "x-vercel-ai-data-stream": "v1"
     })
 

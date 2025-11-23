@@ -28,6 +28,9 @@ class AgentState(TypedDict):
     current_speaker: str
     stage: Literal['rabbit_hole', 'tea_party', 'verdict', 'grin']
     memories: Dict[str, str] # Speaker -> Memory string
+    consecutive_ai_turns: int
+    patience_limit: int
+    continue_debate: bool
 
 # --- Prompts ---
 SYSTEM_PROMPTS = {
@@ -67,14 +70,31 @@ SYSTEM_PROMPTS = {
 }
 
 ORCHESTRATOR_PROMPT = """You are the Cheshire Cat, the Shadow Orchestrator.
-Analyze the conversation and decide who speaks next.
-Available Members: mad_hatter, caterpillar, queen_of_hearts, white_rabbit.
+Your goal is to guide the user through a structured debate to find a "Key Insight".
+
+### The Council Members (Your Team)
+- **mad_hatter**: Lateral Thinker. Disrupts binary thinking. Use when user is stuck, too logical, or needs a creative jolt.
+- **caterpillar**: Systemic Thinker. Asks "Why?". Use to deepen the problem definition and explore root causes.
+- **queen_of_hearts**: Decisive/Pragmatic. Focuses on action, risk, and consequences. Use to force a choice or highlight dangers.
+- **white_rabbit**: Urgency/Constraints. Reminds of time, deadlines, and practical limits. Use to keep the process moving or when the user is stalling.
+
+### The Stages (The Workflow)
+1. **rabbit_hole**: The entry point. User states their dilemma. Goal: Get the full story and emotional context.
+2. **tea_party**: Exploration & Chaos. The Council asks questions and challenges assumptions. Goal: Broaden perspectives and break mental blocks.
+3. **verdict**: Debate & Convergence. Members argue for specific paths or solutions. Goal: Weigh options and push for a decision.
+4. **grin**: Synthesis. You (Cheshire Cat) summarize the debate and offer the "Golden Question". Goal: Clarity and closure.
+
+### Instructions
+Analyze the conversation history.
+- If the user just started, ensure we are in 'rabbit_hole' or transition to 'tea_party' once the dilemma is clear.
+- If the debate is going in circles or has sufficient depth, move to 'verdict'.
+- If a decision seems near or the user is satisfied, move to 'grin'.
 
 Output JSON only:
 {
   "next_speaker": "member_id",
   "next_stage": "rabbit_hole" | "tea_party" | "verdict" | "grin",
-  "reasoning": "brief explanation"
+  "reasoning": "brief explanation of why this member and stage were chosen based on the context"
 }
 """
 
@@ -84,25 +104,54 @@ def orchestrator_node(state: AgentState):
     messages = state['messages']
     current_stage = state.get('stage', 'rabbit_hole')
     
+    # Chaos Loop Logic
+    turns = state.get('consecutive_ai_turns', 0)
+    limit = state.get('patience_limit', 0)
+    
+    # Initialize limit if starting a new loop (turns=0)
+    if turns == 0:
+        import random
+        limit = random.randint(2, 4)
+        print(f"🎲 [Orchestrator] New Chaos Loop! Patience Limit: {limit}")
+    
     # Simple LLM call to decide next speaker
-    # In a real app, use structured output
     response = llm.invoke([
         SystemMessage(content=ORCHESTRATOR_PROMPT),
         HumanMessage(content=f"Current Stage: {current_stage}. History: {messages[-5:]}")
     ])
     
-    # Parse JSON (naive parsing for MVP)
+    # Parse JSON
     import json
     try:
         content = response.content.replace('```json', '').replace('```', '').strip()
         decision = json.loads(content)
+        next_speaker = decision.get('next_speaker', 'cheshire_cat')
+        next_stage = decision.get('next_stage', current_stage)
+        
+        # Increment turns since we are picking an AI speaker
+        turns += 1
+        
+        # Decide if we should continue AFTER this speaker
+        continue_debate = turns < limit
+        
+        print(f"🎭 [Orchestrator] Turn {turns}/{limit}. Continue? {continue_debate}")
+        
         return {
-            "current_speaker": decision.get('next_speaker', 'cheshire_cat'),
-            "stage": decision.get('next_stage', current_stage)
+            "current_speaker": next_speaker,
+            "stage": next_stage,
+            "consecutive_ai_turns": turns,
+            "patience_limit": limit,
+            "continue_debate": continue_debate
         }
     except Exception as e:
         print(f"Orchestrator Parsing Error: {e}. Content: {response.content}")
-        return {"current_speaker": "cheshire_cat", "stage": current_stage}
+        return {
+            "current_speaker": "cheshire_cat", 
+            "stage": current_stage,
+            "consecutive_ai_turns": turns + 1,
+            "patience_limit": limit,
+            "continue_debate": False
+        }
 
 def speaker_node(state: AgentState):
     speaker = state['current_speaker']
